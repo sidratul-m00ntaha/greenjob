@@ -1,103 +1,71 @@
-import Image from "next/image";
+import Link from "next/link";
+import { Hero } from "@/components/home/Hero";
+import { HomeStats } from "@/components/home/HomeStats";
+import { FeaturedJobs } from "@/components/home/FeaturedJobs";
+import { JOB_CATEGORIES } from "@/lib/types";
 
-export default function Home() {
+const categoryAccents = [
+  "bg-plant text-forest",
+  "bg-salt text-sea",
+  "bg-dirt text-soil",
+  "bg-leaf/25 text-forest",
+  "bg-sea/15 text-sea",
+  "bg-forest/10 text-forest",
+  "bg-reef/20 text-sea",
+  "bg-sun/15 text-sun",
+  "bg-sand/35 text-soil",
+  "bg-reef/12 text-sea",
+];
+
+export default function HomePage() {
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <>
+      <Hero />
+      <HomeStats />
+      <FeaturedJobs />
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+      {/* Categories */}
+      <section className="bg-dirt/25">
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
+          <h2 className="text-3xl font-semibold tracking-tight text-deep">
+            Browse by category
+          </h2>
+          <p className="mt-2 font-light text-deep/60">
+            Every shade of green work, in one place.
+          </p>
+          <div className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+            {JOB_CATEGORIES.map((category, i) => (
+              <Link
+                key={category}
+                href={`/jobs?category=${encodeURIComponent(category)}`}
+                className={`rounded-2xl px-4 py-5 text-sm font-semibold transition-transform hover:-translate-y-1 ${categoryAccents[i % categoryAccents.length]}`}
+              >
+                {category}
+              </Link>
+            ))}
+          </div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+      </section>
+
+      {/* Call to action */}
+      <section className="relative overflow-hidden bg-deep">
+        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full border-[28px] border-lime/10" aria-hidden="true" />
+        <div className="relative mx-auto flex max-w-7xl flex-col items-center px-4 py-20 text-center sm:px-6 lg:px-8">
+          <h2 className="max-w-2xl text-3xl font-bold tracking-tight text-white sm:text-4xl">
+            Hiring for a greener future?
+          </h2>
+          <p className="mt-4 max-w-xl font-light text-white/70">
+            Post your openings on GreenJob and reach candidates who care about
+            impact — listings go live for every visitor instantly.
+          </p>
+          <Link
+            href="/admin"
+            className="mt-8 rounded-full bg-lime px-8 py-3.5 text-base font-semibold text-deep transition-transform hover:scale-105"
+          >
+            Post a Job
+          </Link>
+        </div>
+      </section>
+    </>
   );
 }
