@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { deleteJob, getJob, updateJob } from "@/lib/store";
 import { JOB_CATEGORIES, JOB_TYPES, type JobInput } from "@/lib/types";
 import { MANUAL_LINK_SOURCE_ID } from "@/lib/links";
+import { isAdminRequest } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,10 @@ export async function GET(_request: NextRequest, { params }: Params) {
 }
 
 export async function PATCH(request: NextRequest, { params }: Params) {
+  if (!isAdminRequest(request)) {
+    return NextResponse.json({ error: "Admin sign-in required" }, { status: 401 });
+  }
+
   const { id } = await params;
   let body: Record<string, unknown>;
   try {
@@ -88,7 +93,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   return NextResponse.json(job);
 }
 
-export async function DELETE(_request: NextRequest, { params }: Params) {
+export async function DELETE(request: NextRequest, { params }: Params) {
+  if (!isAdminRequest(request)) {
+    return NextResponse.json({ error: "Admin sign-in required" }, { status: 401 });
+  }
+
   const { id } = await params;
   const removed = await deleteJob(id);
   if (!removed) return NextResponse.json({ error: "Job not found" }, { status: 404 });

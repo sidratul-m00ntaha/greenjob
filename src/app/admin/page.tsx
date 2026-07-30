@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { createJob, deleteJob, fetchJobs, updateJob } from "@/lib/api";
+import { createJob, deleteJob, fetchJobs, fetchSession, logout, updateJob } from "@/lib/api";
 import type { Job, JobInput, SyncInfo } from "@/lib/types";
 import { getJobStatus } from "@/lib/types";
 import { useRealtime } from "@/hooks/useRealtime";
@@ -11,10 +11,40 @@ import { TableSkeleton } from "@/components/ui/Skeletons";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LiveIndicator } from "@/components/ui/LiveIndicator";
 import { JobForm } from "@/components/admin/JobForm";
+import { LoginCard } from "@/components/admin/LoginCard";
 
 type ModalState = { mode: "create" } | { mode: "edit"; job: Job } | null;
+type AuthState = "checking" | "anonymous" | "admin";
 
 export default function AdminPage() {
+  const [auth, setAuth] = useState<AuthState>("checking");
+  const [authConfigured, setAuthConfigured] = useState(true);
+
+  useEffect(() => {
+    fetchSession()
+      .then((s) => {
+        setAuthConfigured(s.configured);
+        setAuth(s.authenticated ? "admin" : "anonymous");
+      })
+      .catch(() => setAuth("anonymous"));
+  }, []);
+
+  if (auth === "checking") {
+    return (
+      <div className="mx-auto max-w-md px-4 py-20 sm:px-6">
+        <div className="skeleton h-64 w-full rounded-3xl" />
+      </div>
+    );
+  }
+
+  if (auth === "anonymous") {
+    return <LoginCard configured={authConfigured} onSuccess={() => setAuth("admin")} />;
+  }
+
+  return <AdminDashboard onSignOut={() => setAuth("anonymous")} />;
+}
+
+function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<ModalState>(null);
@@ -103,6 +133,13 @@ export default function AdminPage() {
             className="rounded-full bg-lime px-6 py-2.5 text-sm font-semibold text-deep transition-transform hover:scale-105"
           >
             + Add job
+          </button>
+          <button
+            type="button"
+            onClick={() => logout().finally(onSignOut)}
+            className="rounded-full border border-deep/10 px-5 py-2.5 text-sm font-medium text-deep/60 transition-colors hover:border-canyon/40 hover:text-canyon"
+          >
+            Sign out
           </button>
         </div>
       </div>

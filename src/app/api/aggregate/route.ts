@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { runSync } from "@/lib/aggregator/sync";
 import { getSyncInfo } from "@/lib/store";
 import { activeSources, sources } from "@/lib/aggregator";
+import { isAdminRequest } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,9 @@ export async function GET() {
 }
 
 /** Trigger an aggregation run now (also runs automatically on a schedule). */
-export async function POST() {
+export async function POST(request: NextRequest) {
+  if (!isAdminRequest(request)) {
+    return NextResponse.json({ error: "Admin sign-in required" }, { status: 401 });
+  }
   return NextResponse.json(await runSync());
 }

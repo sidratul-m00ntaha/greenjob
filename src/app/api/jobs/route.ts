@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createJob, listJobs } from "@/lib/store";
 import { JOB_CATEGORIES, JOB_TYPES, type JobInput, type JobsQuery } from "@/lib/types";
 import { MANUAL_LINK_SOURCE_ID } from "@/lib/links";
+import { isAdminRequest } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,10 @@ function validateJobInput(body: Record<string, unknown>): string | null {
 }
 
 export async function POST(request: NextRequest) {
+  if (!isAdminRequest(request)) {
+    return NextResponse.json({ error: "Admin sign-in required" }, { status: 401 });
+  }
+
   let body: Record<string, unknown>;
   try {
     body = await request.json();

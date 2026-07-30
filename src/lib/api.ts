@@ -59,3 +59,21 @@ export async function updateJob(id: string, patch: Partial<JobInput>): Promise<J
 export async function deleteJob(id: string): Promise<void> {
   await handle(await fetch(`/api/jobs/${id}`, { method: "DELETE" }));
 }
+
+export async function fetchSession(): Promise<{ authenticated: boolean; configured: boolean }> {
+  return handle(await fetch("/api/auth/session", { cache: "no-store" }));
+}
+
+export async function login(password: string): Promise<void> {
+  await handle(
+    await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    })
+  );
+}
+
+export async function logout(): Promise<void> {
+  await handle(await fetch("/api/auth/logout", { method: "POST" }));
+}
