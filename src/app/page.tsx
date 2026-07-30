@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Hero } from "@/components/home/Hero";
 import { HomeStats } from "@/components/home/HomeStats";
-import { FeaturedJobs } from "@/components/home/FeaturedJobs";
+import { LatestJobs } from "@/components/home/LatestJobs";
 import { JOB_CATEGORIES } from "@/lib/types";
 
 const categoryAccents = [
@@ -22,7 +22,7 @@ export default function HomePage() {
     <>
       <Hero />
       <HomeStats />
-      <FeaturedJobs />
+      <LatestJobs />
 
       {/* Categories */}
       <section className="bg-dirt/25">

@@ -4,6 +4,12 @@ A real-time green jobs board inspired by Bdjobs, built on the **Green Lead** bra
 ("Leading for a green world"). Focused on sustainability careers: renewable energy,
 climate, conservation, circular economy, and more.
 
+Jobs are **aggregated automatically** from permitted public sources (official APIs
+only), refreshed on a schedule, deduplicated, and pruned when they expire. Every
+aggregated listing clearly shows its source and links to the original posting —
+GreenJob stores only a short excerpt, never the full description. Admins can also
+post jobs manually.
+
 ## Tech stack
 
 - **Next.js 15** (App Router, TypeScript, Turbopack)
@@ -23,8 +29,41 @@ npm install
 npm run dev      # http://localhost:3000
 ```
 
-`data/jobs.json` is created automatically from seed data on the first API call.
-Delete it to reset to seed state.
+The store starts empty; ~5 seconds after boot the aggregation scheduler runs its
+first sync and populates `data/jobs.json`. Trigger a sync manually with
+`POST /api/aggregate` or the "Refresh sources" button on `/admin`.
+
+## Job aggregation
+
+Sources live in `src/lib/aggregator/sources/`, each implementing the `JobSource`
+interface (`id`, `name`, `compliance`, `fetchJobs()`). Currently registered:
+
+| Source | Why it's permitted | What we pull |
+| ------ | ------------------ | ------------ |
+| **ReliefWeb** (UN OCHA) | Official public API (apidoc.reliefweb.int); reuse allowed with attribution + link-back. Requires a free registered `appname` — set `RELIEFWEB_APPNAME`; skipped until configured | Bangladesh jobs, filtered to green/sustainability topics |
+| **Remotive** | Official public API; permitted with a link back to the Remotive listing | Remote jobs matching sustainability/climate/renewable searches |
+| **Remote OK** | Official public API; permitted with attribution + link back to the Remote OK listing | Remote jobs filtered to green/sustainability topics |
+| **Greenhouse** | Official public Job Board API companies expose for embedding | All openings from admin-verified green companies — set `GREENHOUSE_BOARDS` (comma-separated board tokens); skipped until configured |
+
+Environment variables are documented in `.env.example`. Sources whose
+prerequisites aren't configured are skipped, not errored.
+
+**BDJobs is deliberately not scraped** — it has no official API or RSS feed and its
+Terms of Service prohibit automated collection. If a data partnership or written
+permission is obtained, integrating it is one adapter file plus one registry line
+in `src/lib/aggregator/index.ts`.
+
+The sync pipeline (`src/lib/aggregator/sync.ts` → `store.applyExternalSync`):
+- **Upserts** by `sourceId:externalId` (stable dedup key; deadline/title changes update in place)
+- **Prunes** aggregated jobs whose deadline has passed
+- **Honors admin deletions** — deleting an aggregated job suppresses that listing
+  from all future syncs
+- **Never touches** manually posted jobs
+- Broadcasts one SSE event when anything changed, so all open pages update live
+
+Scheduling: `src/instrumentation.ts` starts a scheduler on server boot; it syncs
+5 seconds after startup and then every `AGGREGATION_INTERVAL_MINUTES` (default
+180). A failing source logs its error and never wipes existing jobs.
 
 ## Real-time architecture
 

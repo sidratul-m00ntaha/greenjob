@@ -7,6 +7,7 @@ import { useJobs } from "@/hooks/useJobs";
 import { useRealtime } from "@/hooks/useRealtime";
 import type { JobStatus, Stats } from "@/lib/types";
 import { daysUntil, getJobStatus } from "@/lib/types";
+import { isExternal, jobHref } from "@/lib/links";
 import { CategoryBadge, StatusBadge } from "@/components/ui/Badge";
 import { TableSkeleton, StatSkeleton } from "@/components/ui/Skeletons";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -115,10 +116,19 @@ export default function DashboardPage() {
                   return (
                     <tr key={job.id} className="rise-in border-b border-deep/5 last:border-0 hover:bg-plant/15">
                       <td className="px-6 py-4">
-                        <Link href={`/jobs/${job.id}`} className="font-semibold text-deep hover:text-forest">
-                          {job.title}
-                        </Link>
-                        <p className="mt-0.5 text-xs font-light text-deep/60">{job.company}</p>
+                        {isExternal(job) ? (
+                          <a href={jobHref(job)} target="_blank" rel="noopener noreferrer" className="font-semibold text-deep hover:text-forest">
+                            {job.title} <span aria-hidden="true">↗</span>
+                          </a>
+                        ) : (
+                          <Link href={jobHref(job)} className="font-semibold text-deep hover:text-forest">
+                            {job.title}
+                          </Link>
+                        )}
+                        <p className="mt-0.5 text-xs font-light text-deep/60">
+                          {job.company}
+                          {isExternal(job) && <span className="ml-1.5 text-sea">via {job.source!.name}</span>}
+                        </p>
                       </td>
                       <td className="px-6 py-4"><CategoryBadge category={job.category} /></td>
                       <td className="px-6 py-4 text-deep/70">{job.location}</td>

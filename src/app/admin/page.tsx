@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createJob, deleteJob, fetchJobs, updateJob } from "@/lib/api";
-import type { Job, JobInput } from "@/lib/types";
+import type { Job, JobInput, SyncInfo } from "@/lib/types";
 import { getJobStatus } from "@/lib/types";
 import { useRealtime } from "@/hooks/useRealtime";
 import { CategoryBadge, StatusBadge } from "@/components/ui/Badge";
@@ -19,6 +19,8 @@ export default function AdminPage() {
   const [modal, setModal] = useState<ModalState>(null);
   const [deleting, setDeleting] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [syncInfo, setSyncInfo] = useState<SyncInfo | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   // admin sees everything, including expired listings
   const load = useCallback(() => {
@@ -26,7 +28,29 @@ export default function AdminPage() {
       .then((result) => setJobs(result.items))
       .catch((e) => setError(e instanceof Error ? e.message : "Failed to load"))
       .finally(() => setLoading(false));
+    fetch("/api/aggregate", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setSyncInfo(d.lastSync))
+      .catch(() => {});
   }, []);
+
+  async function handleRefreshSources() {
+    setRefreshing(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/aggregate", { method: "POST" });
+      const summary = (await response.json()) as SyncInfo;
+      setSyncInfo(summary);
+      if (summary.errors?.length) {
+        setError(
+          "Some sources failed: " + summary.errors.map((e) => `${e.source} (${e.message})`).join(", ")
+        );
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Refresh failed");
+    }
+    setRefreshing(false);
+  }
 
   useEffect(load, [load]);
   const live = useRealtime(load);
@@ -66,6 +90,14 @@ export default function AdminPage() {
           <LiveIndicator connected={live} />
           <button
             type="button"
+            onClick={handleRefreshSources}
+            disabled={refreshing}
+            className="rounded-full border border-deep/15 px-6 py-2.5 text-sm font-semibold text-deep/80 transition-colors hover:border-forest hover:text-forest disabled:opacity-60"
+          >
+            {refreshing ? "Refreshing…" : "⟳ Refresh sources"}
+          </button>
+          <button
+            type="button"
             onClick={() => setModal({ mode: "create" })}
             className="rounded-full bg-lime px-6 py-2.5 text-sm font-semibold text-deep transition-transform hover:scale-105"
           >
@@ -73,6 +105,15 @@ export default function AdminPage() {
           </button>
         </div>
       </div>
+
+      {syncInfo && (
+        <p className="mt-4 text-xs font-light text-deep/50">
+          Last source sync:{" "}
+          {new Date(syncInfo.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{" "}
+          — {syncInfo.added} added, {syncInfo.updated} updated, {syncInfo.removed} expired removed.
+          Sources refresh automatically every few hours.
+        </p>
+      )}
 
       {error && (
         <p className="mt-6 rounded-xl bg-canyon/10 px-4 py-3 text-sm font-medium text-canyon">
@@ -103,6 +144,7 @@ export default function AdminPage() {
               <thead>
                 <tr className="border-b border-deep/5 text-xs uppercase tracking-wide text-deep/50">
                   <th className="px-6 py-4 font-semibold">Position</th>
+                  <th className="px-6 py-4 font-semibold">Source</th>
                   <th className="px-6 py-4 font-semibold">Category</th>
                   <th className="px-6 py-4 font-semibold">Deadline</th>
                   <th className="px-6 py-4 font-semibold">Status</th>
@@ -119,6 +161,22 @@ export default function AdminPage() {
                         {job.company} · {job.location}
                       </p>
                     </td>
+                    <td className="px-6 py-4">
+                      {job.source ? (
+                        <a
+                          href={job.source.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center rounded-full bg-salt/60 px-2.5 py-1 text-xs font-medium text-sea hover:underline"
+                        >
+                          {job.source.name} ↗
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-plant px-2.5 py-1 text-xs font-medium text-forest">
+                          Manual
+                        </span>
+                      )}
+                    </td>
                     <td className="px-6 py-4"><CategoryBadge category={job.category} /></td>
                     <td className="px-6 py-4 text-deep/70">
                       {new Date(job.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
@@ -133,13 +191,16 @@ export default function AdminPage() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setModal({ mode: "edit", job })}
-                          className="rounded-full border border-deep/10 px-4 py-1.5 text-xs font-medium text-deep/70 hover:border-sea hover:text-sea"
-                        >
-                          Edit
-                        </button>
+                        {/* aggregated jobs are managed by their source; edits would be overwritten on the next sync */}
+                        {!job.source && (
+                          <button
+                            type="button"
+                            onClick={() => setModal({ mode: "edit", job })}
+                            className="rounded-full border border-deep/10 px-4 py-1.5 text-xs font-medium text-deep/70 hover:border-sea hover:text-sea"
+                          >
+                            Edit
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setDeleting(job)}
@@ -193,7 +254,9 @@ export default function AdminPage() {
             <p className="mt-3 text-sm font-light text-deep/70">
               <span className="font-semibold">{deleting.title}</span> at{" "}
               {deleting.company} will be removed for all visitors immediately.
-              This cannot be undone.
+              {deleting.source
+                ? ` This aggregated listing will also be blocked from re-appearing in future ${deleting.source.name} syncs.`
+                : " This cannot be undone."}
             </p>
             <div className="mt-6 flex justify-end gap-3">
               <button

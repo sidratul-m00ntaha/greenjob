@@ -23,6 +23,14 @@ export const JOB_TYPES = [
 
 export type JobType = (typeof JOB_TYPES)[number];
 
+/** Where an aggregated job came from. Absent on manually posted jobs. */
+export interface JobSourceRef {
+  id: string; // adapter id, e.g. "reliefweb"
+  name: string; // display name, e.g. "ReliefWeb"
+  url: string; // original posting URL on the source site
+  externalId: string; // stable id at the source, used for dedup
+}
+
 export interface Job {
   id: string;
   title: string;
@@ -41,6 +49,33 @@ export interface Job {
   postedAt: string; // ISO datetime
   deadline: string; // ISO datetime
   updatedAt: string; // ISO datetime
+  source?: JobSourceRef;
+}
+
+/** Normalized job produced by an aggregation source adapter. */
+export interface AggregatedJob {
+  sourceId: string;
+  sourceName: string;
+  externalId: string;
+  title: string;
+  company: string;
+  location: string;
+  category: JobCategory;
+  type: JobType;
+  salary?: string;
+  excerpt: string; // short plain-text summary; full description stays on the source site
+  url: string; // original posting URL
+  tags: string[];
+  postedAt: string;
+  deadline: string;
+}
+
+export interface SyncInfo {
+  at: string;
+  added: number;
+  updated: number;
+  removed: number;
+  errors: { source: string; message: string }[];
 }
 
 export type JobStatus = "new" | "active" | "expiring" | "expired";
@@ -78,7 +113,7 @@ export interface Stats {
 
 /** Event pushed over the SSE stream when the job store changes. */
 export interface StoreEvent {
-  type: "created" | "updated" | "deleted" | "connected";
+  type: "created" | "updated" | "deleted" | "synced" | "connected";
   jobId?: string;
   at: string;
 }

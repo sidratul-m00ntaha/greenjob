@@ -2,12 +2,27 @@ import { EventEmitter } from "events";
 import { promises as fs } from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
-import type { Job, JobInput, JobsQuery, Paginated, Stats, StoreEvent } from "./types";
+import type {
+  AggregatedJob,
+  Job,
+  JobInput,
+  JobsQuery,
+  Paginated,
+  Stats,
+  StoreEvent,
+  SyncInfo,
+} from "./types";
 import { getJobStatus } from "./types";
-import { buildSeedJobs } from "./seed";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DATA_FILE = path.join(DATA_DIR, "jobs.json");
+
+interface DataFile {
+  jobs: Job[];
+  /** "sourceId:externalId" keys of aggregated jobs an admin deleted — never re-added by sync. */
+  suppressed: string[];
+  lastSync: SyncInfo | null;
+}
 
 /**
  * File-backed job store with an in-process event bus.
@@ -16,7 +31,7 @@ const DATA_FILE = path.join(DATA_DIR, "jobs.json");
  * routes must see the same bus).
  */
 interface StoreState {
-  jobs: Job[] | null;
+  data: DataFile | null;
   bus: EventEmitter;
   writeLock: Promise<void>;
 }
@@ -27,30 +42,39 @@ function state(): StoreState {
   if (!globalStore.__greenjobStore) {
     const bus = new EventEmitter();
     bus.setMaxListeners(0); // one listener per connected SSE client
-    globalStore.__greenjobStore = { jobs: null, bus, writeLock: Promise.resolve() };
+    globalStore.__greenjobStore = { data: null, bus, writeLock: Promise.resolve() };
   }
   return globalStore.__greenjobStore;
 }
 
-async function load(): Promise<Job[]> {
-  const s = state();
-  if (s.jobs) return s.jobs;
-  try {
-    const raw = await fs.readFile(DATA_FILE, "utf-8");
-    s.jobs = JSON.parse(raw) as Job[];
-  } catch {
-    s.jobs = buildSeedJobs();
-    await persist(s.jobs);
-  }
-  return s.jobs;
+function sourceKey(job: Job): string | null {
+  return job.source ? `${job.source.id}:${job.source.externalId}` : null;
 }
 
-async function persist(jobs: Job[]): Promise<void> {
+async function load(): Promise<DataFile> {
+  const s = state();
+  if (s.data) return s.data;
+  try {
+    const raw = await fs.readFile(DATA_FILE, "utf-8");
+    const parsed = JSON.parse(raw) as DataFile | Job[];
+    // migrate legacy format (plain array of jobs)
+    s.data = Array.isArray(parsed)
+      ? { jobs: parsed, suppressed: [], lastSync: null }
+      : { jobs: parsed.jobs ?? [], suppressed: parsed.suppressed ?? [], lastSync: parsed.lastSync ?? null };
+  } catch {
+    // fresh install: start empty — the aggregation scheduler populates it
+    s.data = { jobs: [], suppressed: [], lastSync: null };
+    await persist(s.data);
+  }
+  return s.data;
+}
+
+async function persist(data: DataFile): Promise<void> {
   const s = state();
   // serialize writes so concurrent mutations can't interleave file output
   s.writeLock = s.writeLock.then(async () => {
     await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(DATA_FILE, JSON.stringify(jobs, null, 2), "utf-8");
+    await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf-8");
   });
   return s.writeLock;
 }
@@ -66,7 +90,7 @@ export function subscribe(listener: (event: StoreEvent) => void): () => void {
 }
 
 export async function listJobs(query: JobsQuery = {}): Promise<Paginated<Job>> {
-  const all = await load();
+  const { jobs: all } = await load();
   const now = new Date();
   const q = query.q?.trim().toLowerCase();
   const loc = query.location?.trim().toLowerCase();
@@ -106,16 +130,16 @@ export async function listJobs(query: JobsQuery = {}): Promise<Paginated<Job>> {
 }
 
 export async function getJob(id: string): Promise<Job | undefined> {
-  const jobs = await load();
+  const { jobs } = await load();
   return jobs.find((j) => j.id === id);
 }
 
 export async function createJob(input: JobInput): Promise<Job> {
-  const jobs = await load();
+  const data = await load();
   const now = new Date().toISOString();
   const job: Job = { ...input, id: randomUUID(), postedAt: now, updatedAt: now };
-  jobs.unshift(job);
-  await persist(jobs);
+  data.jobs.unshift(job);
+  await persist(data);
   emit({ type: "created", jobId: job.id });
   return job;
 }
@@ -124,27 +148,122 @@ export async function updateJob(
   id: string,
   patch: Partial<JobInput>
 ): Promise<Job | undefined> {
-  const jobs = await load();
-  const index = jobs.findIndex((j) => j.id === id);
+  const data = await load();
+  const index = data.jobs.findIndex((j) => j.id === id);
   if (index === -1) return undefined;
-  jobs[index] = { ...jobs[index], ...patch, id, updatedAt: new Date().toISOString() };
-  await persist(jobs);
+  data.jobs[index] = { ...data.jobs[index], ...patch, id, updatedAt: new Date().toISOString() };
+  await persist(data);
   emit({ type: "updated", jobId: id });
-  return jobs[index];
+  return data.jobs[index];
 }
 
 export async function deleteJob(id: string): Promise<boolean> {
-  const jobs = await load();
-  const index = jobs.findIndex((j) => j.id === id);
+  const data = await load();
+  const index = data.jobs.findIndex((j) => j.id === id);
   if (index === -1) return false;
-  jobs.splice(index, 1);
-  await persist(jobs);
+  const key = sourceKey(data.jobs[index]);
+  if (key && !data.suppressed.includes(key)) {
+    // remember the deletion so the next sync doesn't re-add this listing
+    data.suppressed.push(key);
+  }
+  data.jobs.splice(index, 1);
+  await persist(data);
   emit({ type: "deleted", jobId: id });
   return true;
 }
 
+/**
+ * Reconcile aggregated jobs from all sources in one pass:
+ * upsert by source key, skip admin-suppressed listings, drop expired
+ * external jobs, and broadcast a single SSE event if anything changed.
+ * Manually posted jobs are never touched.
+ */
+export async function applyExternalSync(
+  incoming: AggregatedJob[],
+  errors: SyncInfo["errors"]
+): Promise<SyncInfo> {
+  const data = await load();
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const suppressed = new Set(data.suppressed);
+  let added = 0;
+  let updated = 0;
+
+  const existingByKey = new Map<string, Job>();
+  for (const job of data.jobs) {
+    const key = sourceKey(job);
+    if (key) existingByKey.set(key, job);
+  }
+
+  const seen = new Set<string>();
+  for (const ext of incoming) {
+    const key = `${ext.sourceId}:${ext.externalId}`;
+    if (seen.has(key) || suppressed.has(key)) continue;
+    seen.add(key);
+    if (new Date(ext.deadline).getTime() < now) continue; // already expired
+
+    const fields = {
+      title: ext.title,
+      company: ext.company,
+      location: ext.location,
+      category: ext.category,
+      type: ext.type,
+      salary: ext.salary,
+      description: ext.excerpt,
+      applyUrl: ext.url,
+      tags: ext.tags,
+      deadline: new Date(ext.deadline).toISOString(),
+      source: { id: ext.sourceId, name: ext.sourceName, url: ext.url, externalId: ext.externalId },
+    };
+
+    const existing = existingByKey.get(key);
+    if (existing) {
+      const changed =
+        existing.title !== fields.title ||
+        existing.deadline !== fields.deadline ||
+        existing.location !== fields.location ||
+        existing.salary !== fields.salary ||
+        existing.description !== fields.description ||
+        existing.applyUrl !== fields.applyUrl;
+      if (changed) {
+        Object.assign(existing, fields, { updatedAt: nowIso });
+        updated++;
+      }
+    } else {
+      data.jobs.push({
+        ...fields,
+        id: randomUUID(),
+        responsibilities: [],
+        requirements: [],
+        vacancies: 1,
+        featured: false,
+        postedAt: ext.postedAt,
+        updatedAt: nowIso,
+      });
+      added++;
+    }
+  }
+
+  // prune aggregated jobs whose deadline has passed (manual jobs stay)
+  const before = data.jobs.length;
+  data.jobs = data.jobs.filter(
+    (job) => !job.source || new Date(job.deadline).getTime() >= now
+  );
+  const removed = before - data.jobs.length;
+
+  const summary: SyncInfo = { at: nowIso, added, updated, removed, errors };
+  data.lastSync = summary;
+  await persist(data);
+  if (added + updated + removed > 0) emit({ type: "synced" });
+  return summary;
+}
+
+export async function getSyncInfo(): Promise<SyncInfo | null> {
+  return (await load()).lastSync;
+}
+
 export async function getStats(): Promise<Stats> {
-  const jobs = await load();
+  const { jobs } = await load();
   const now = new Date();
   const live = jobs.filter((j) => getJobStatus(j, now) !== "expired");
   const weekAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000;

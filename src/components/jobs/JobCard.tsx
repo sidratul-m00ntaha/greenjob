@@ -1,16 +1,19 @@
 import Link from "next/link";
 import type { Job } from "@/lib/types";
 import { getJobStatus } from "@/lib/types";
+import { isExternal, jobHref } from "@/lib/links";
 import { CategoryBadge, StatusBadge, TypeBadge } from "@/components/ui/Badge";
 import { DeadlineChip } from "./DeadlineChip";
 
 export function JobCard({ job }: { job: Job }) {
   const status = getJobStatus(job);
-  return (
-    <Link
-      href={`/jobs/${job.id}`}
-      className="rise-in group relative flex flex-col overflow-hidden rounded-2xl border border-deep/5 bg-white p-6 shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg"
-    >
+  const external = isExternal(job);
+
+  const className =
+    "rise-in group relative flex flex-col overflow-hidden rounded-2xl border border-deep/5 bg-white p-6 shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg";
+
+  const content = (
+    <>
       {/* lime accent line per brand card guideline */}
       <span className="absolute inset-y-0 left-0 w-1 bg-lime opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
 
@@ -42,12 +45,31 @@ export function JobCard({ job }: { job: Job }) {
             {job.salary}
           </span>
         )}
+        {external && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-salt/60 px-2 py-0.5 font-medium text-sea">
+            via {job.source!.name} ↗
+          </span>
+        )}
       </div>
 
       <div className="mt-auto flex items-center justify-between border-t border-deep/5 pt-4 mt-5">
         <DeadlineChip deadline={job.deadline} />
         <TypeBadge type={job.type} />
       </div>
+    </>
+  );
+
+  // aggregated listings open the original posting on the source site
+  if (external) {
+    return (
+      <a href={jobHref(job)} target="_blank" rel="noopener noreferrer" className={className}>
+        {content}
+      </a>
+    );
+  }
+  return (
+    <Link href={jobHref(job)} className={className}>
+      {content}
     </Link>
   );
 }

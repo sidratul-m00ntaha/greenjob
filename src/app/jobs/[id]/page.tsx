@@ -74,6 +74,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
   const status = getJobStatus(job);
   const days = daysUntil(job.deadline);
   const closed = status === "expired";
+  const external = !!job.source;
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
@@ -95,6 +96,11 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
           {job.title}
         </h1>
         <p className="mt-2 text-lg font-medium text-deep/70">{job.company}</p>
+        {external && (
+          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-salt/60 px-3 py-1 text-xs font-medium text-sea">
+            Aggregated listing — original posting hosted on {job.source!.name}
+          </p>
+        )}
 
         <dl className="mt-6 grid gap-4 border-t border-deep/5 pt-6 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -129,7 +135,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
               rel="noopener noreferrer"
               className="rounded-full bg-lime px-8 py-3.5 text-base font-semibold text-deep transition-transform hover:scale-105"
             >
-              Apply now →
+              {external ? `View & apply on ${job.source!.name} →` : "Apply now →"}
             </a>
           )}
           {!closed && days <= 7 && (
@@ -141,10 +147,21 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
       </header>
 
       <section className="mt-8 rounded-3xl border border-deep/5 bg-white p-8 shadow-sm">
-        <h2 className="text-xl font-semibold text-deep">About the role</h2>
+        <h2 className="text-xl font-semibold text-deep">
+          {external ? "Summary" : "About the role"}
+        </h2>
         <p className="mt-4 whitespace-pre-line font-light leading-relaxed text-deep/80">
           {job.description}
         </p>
+        {external && (
+          <p className="mt-4 text-sm font-light text-deep/50">
+            This is a short summary only. Read the full description and apply on{" "}
+            <a href={job.source!.url} target="_blank" rel="noopener noreferrer" className="font-medium text-sea hover:underline">
+              {job.source!.name} ↗
+            </a>
+            .
+          </p>
+        )}
 
         {job.responsibilities.length > 0 && (
           <>

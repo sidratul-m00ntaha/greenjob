@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { useJobs } from "@/hooks/useJobs";
 import type { Job } from "@/lib/types";
 import { daysUntil, getJobStatus } from "@/lib/types";
+import { isExternal, jobHref } from "@/lib/links";
 import { CategoryBadge } from "@/components/ui/Badge";
 import { TimelineSkeleton } from "@/components/ui/Skeletons";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -86,18 +87,19 @@ export default function TimelinePage() {
                   <div className="mt-4 space-y-3">
                     {dayJobs.map((job) => {
                       const status = getJobStatus(job);
-                      return (
-                        <Link
-                          key={job.id}
-                          href={`/jobs/${job.id}`}
-                          className="rise-in group flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-deep/5 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
-                        >
+                      const rowClass =
+                        "rise-in group flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-deep/5 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md";
+                      const rowContent = (
+                        <>
                           <div>
                             <p className="font-semibold text-deep transition-colors group-hover:text-forest">
                               {job.title}
                             </p>
                             <p className="mt-0.5 text-sm font-light text-deep/60">
                               {job.company} · {job.location}
+                              {isExternal(job) && (
+                                <span className="ml-2 font-medium text-sea">via {job.source!.name} ↗</span>
+                              )}
                             </p>
                           </div>
                           <div className="flex items-center gap-3">
@@ -106,6 +108,15 @@ export default function TimelinePage() {
                               <span className="text-xs font-semibold text-sun">Closing soon</span>
                             )}
                           </div>
+                        </>
+                      );
+                      return isExternal(job) ? (
+                        <a key={job.id} href={jobHref(job)} target="_blank" rel="noopener noreferrer" className={rowClass}>
+                          {rowContent}
+                        </a>
+                      ) : (
+                        <Link key={job.id} href={jobHref(job)} className={rowClass}>
+                          {rowContent}
                         </Link>
                       );
                     })}
