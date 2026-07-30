@@ -1,7 +1,6 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import { useJobs } from "@/hooks/useJobs";
 import { JobCard } from "@/components/jobs/JobCard";
 import { JobFilters, type FilterValues } from "@/components/jobs/JobFilters";
@@ -9,14 +8,20 @@ import { JobGridSkeleton } from "@/components/ui/Skeletons";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LiveIndicator } from "@/components/ui/LiveIndicator";
 
-function JobsPageInner() {
-  const searchParams = useSearchParams();
-  const [filters, setFilters] = useState<FilterValues>({
-    q: searchParams.get("q") ?? "",
-    location: searchParams.get("location") ?? "",
-    category: searchParams.get("category") ?? "",
-  });
+export default function JobsPage() {
+  const [filters, setFilters] = useState<FilterValues>({ q: "", location: "", category: "" });
   const [sort, setSort] = useState<"newest" | "deadline">("newest");
+
+  // read initial filters from the URL after mount (?category=… links from home);
+  // reading them during render would require a Suspense boundary around
+  // useSearchParams whose streamed resolution proved unreliable
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("q") ?? "";
+    const location = params.get("location") ?? "";
+    const category = params.get("category") ?? "";
+    if (q || location || category) setFilters({ q, location, category });
+  }, []);
 
   const query = useMemo(
     () => ({
@@ -94,19 +99,5 @@ function JobsPageInner() {
         )}
       </div>
     </div>
-  );
-}
-
-export default function JobsPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-          <JobGridSkeleton count={9} />
-        </div>
-      }
-    >
-      <JobsPageInner />
-    </Suspense>
   );
 }
