@@ -48,6 +48,15 @@ interface (`id`, `name`, `compliance`, `fetchJobs()`). Currently registered:
 Environment variables are documented in `.env.example`. Sources whose
 prerequisites aren't configured are skipped, not errored.
 
+## Admin authentication
+
+Browsing is public; every write (create/edit/delete jobs, manual source
+refresh) requires an admin session. Set `ADMIN_PASSWORD` in the environment
+(required in production), then sign in at `/admin`. Sessions are stateless
+HMAC-signed httpOnly cookies valid for 7 days; the login endpoint locks an
+IP for 15 minutes after 5 failed attempts. Changing `ADMIN_PASSWORD`
+invalidates existing sessions unless a dedicated `SESSION_SECRET` is set.
+
 **BDJobs is deliberately not scraped** — it has no official API or RSS feed and its
 Terms of Service prohibit automated collection. If a data partnership or written
 permission is obtained, integrating it is one adapter file plus one registry line
