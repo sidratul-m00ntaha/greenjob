@@ -53,6 +53,12 @@ Terms of Service prohibit automated collection. If a data partnership or written
 permission is obtained, integrating it is one adapter file plus one registry line
 in `src/lib/aggregator/index.ts`.
 
+**Manual link listings:** admins can still surface jobs from any site (including
+BDJobs) by hand — fill the "Hosted on another website?" field in the admin form.
+The card then shows "via <site>" and clicking it redirects straight to the
+original posting. Manually curating links is ordinary linking, not scraping;
+write your own one-line summary rather than pasting the source's description.
+
 The sync pipeline (`src/lib/aggregator/sync.ts` → `store.applyExternalSync`):
 - **Upserts** by `sourceId:externalId` (stable dedup key; deadline/title changes update in place)
 - **Prunes** aggregated jobs whose deadline has passed

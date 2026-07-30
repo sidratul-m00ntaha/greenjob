@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { deleteJob, getJob, updateJob } from "@/lib/store";
 import { JOB_CATEGORIES, JOB_TYPES, type JobInput } from "@/lib/types";
+import { MANUAL_LINK_SOURCE_ID } from "@/lib/links";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,32 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       patch[field] = (body[field] as unknown[]).filter(
         (v): v is string => typeof v === "string" && !!v.trim()
       );
+    }
+  }
+
+  // manual link listings: source can be set (by name), or cleared with null
+  if ("source" in body) {
+    const existing = await getJob(id);
+    if (existing?.source && existing.source.id !== MANUAL_LINK_SOURCE_ID) {
+      return NextResponse.json(
+        { error: "Aggregated listings are managed by their source" },
+        { status: 400 }
+      );
+    }
+    const sourceName =
+      typeof (body.source as { name?: unknown } | null)?.name === "string"
+        ? ((body.source as { name: string }).name.trim())
+        : "";
+    if (sourceName) {
+      const applyUrl = patch.applyUrl ?? existing?.applyUrl ?? "";
+      patch.source = {
+        id: MANUAL_LINK_SOURCE_ID,
+        name: sourceName,
+        url: applyUrl,
+        externalId: applyUrl,
+      };
+    } else {
+      patch.source = undefined;
     }
   }
 

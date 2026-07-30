@@ -98,7 +98,7 @@ export default function JobDetailPage({ params }: { params: Promise<{ id: string
         <p className="mt-2 text-lg font-medium text-deep/70">{job.company}</p>
         {external && (
           <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-salt/60 px-3 py-1 text-xs font-medium text-sea">
-            Aggregated listing — original posting hosted on {job.source!.name}
+            External listing — original posting hosted on {job.source!.name}
           </p>
         )}
 

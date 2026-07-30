@@ -4,30 +4,65 @@ import { useEffect, useRef, useState } from "react";
 import type { StoreEvent } from "@/lib/types";
 
 /**
- * Subscribes to the /api/stream SSE endpoint and invokes `onChange`
- * whenever the job store changes. Returns connection status for the
- * live indicator. Reconnection is handled natively by EventSource.
+ * Shared SSE connection to /api/stream — one EventSource per browser tab,
+ * no matter how many components subscribe. Browsers allow only ~6 parallel
+ * HTTP/1.1 connections per origin, so per-component EventSources exhaust
+ * the pool and starve regular fetches.
+ */
+const listeners = new Set<(event: StoreEvent) => void>();
+const statusListeners = new Set<(connected: boolean) => void>();
+let source: EventSource | null = null;
+let isConnected = false;
+
+function setConnected(value: boolean) {
+  if (isConnected === value) return;
+  isConnected = value;
+  statusListeners.forEach((fn) => fn(value));
+}
+
+function ensureConnection() {
+  if (source) return;
+  source = new EventSource("/api/stream");
+  source.onopen = () => setConnected(true);
+  source.onerror = () => setConnected(false); // EventSource reconnects on its own
+  source.onmessage = (message) => {
+    const event = JSON.parse(message.data) as StoreEvent;
+    if (event.type === "connected") {
+      setConnected(true);
+      return;
+    }
+    listeners.forEach((fn) => fn(event));
+  };
+}
+
+function releaseConnection() {
+  if (listeners.size === 0 && statusListeners.size === 0 && source) {
+    source.close();
+    source = null;
+    isConnected = false;
+  }
+}
+
+/**
+ * Subscribes to store change events and returns live connection status.
  */
 export function useRealtime(onChange?: (event: StoreEvent) => void): boolean {
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnectedState] = useState(isConnected);
   const handlerRef = useRef(onChange);
   handlerRef.current = onChange;
 
   useEffect(() => {
-    const source = new EventSource("/api/stream");
+    const listener = (event: StoreEvent) => handlerRef.current?.(event);
+    listeners.add(listener);
+    statusListeners.add(setConnectedState);
+    ensureConnection();
+    setConnectedState(isConnected);
 
-    source.onopen = () => setConnected(true);
-    source.onerror = () => setConnected(false);
-    source.onmessage = (message) => {
-      const event = JSON.parse(message.data) as StoreEvent;
-      if (event.type === "connected") {
-        setConnected(true);
-        return;
-      }
-      handlerRef.current?.(event);
+    return () => {
+      listeners.delete(listener);
+      statusListeners.delete(setConnectedState);
+      releaseConnection();
     };
-
-    return () => source.close();
   }, []);
 
   return connected;

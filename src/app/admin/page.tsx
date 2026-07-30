@@ -5,6 +5,7 @@ import { createJob, deleteJob, fetchJobs, updateJob } from "@/lib/api";
 import type { Job, JobInput, SyncInfo } from "@/lib/types";
 import { getJobStatus } from "@/lib/types";
 import { useRealtime } from "@/hooks/useRealtime";
+import { isAggregated } from "@/lib/links";
 import { CategoryBadge, StatusBadge } from "@/components/ui/Badge";
 import { TableSkeleton } from "@/components/ui/Skeletons";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -167,7 +168,10 @@ export default function AdminPage() {
                           href={job.source.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center rounded-full bg-salt/60 px-2.5 py-1 text-xs font-medium text-sea hover:underline"
+                          className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium hover:underline ${
+                            isAggregated(job) ? "bg-salt/60 text-sea" : "bg-sand/40 text-soil"
+                          }`}
+                          title={isAggregated(job) ? "Aggregated automatically" : "Manually added link"}
                         >
                           {job.source.name} ↗
                         </a>
@@ -192,7 +196,7 @@ export default function AdminPage() {
                     <td className="px-6 py-4">
                       <div className="flex justify-end gap-2">
                         {/* aggregated jobs are managed by their source; edits would be overwritten on the next sync */}
-                        {!job.source && (
+                        {!isAggregated(job) && (
                           <button
                             type="button"
                             onClick={() => setModal({ mode: "edit", job })}
@@ -254,8 +258,8 @@ export default function AdminPage() {
             <p className="mt-3 text-sm font-light text-deep/70">
               <span className="font-semibold">{deleting.title}</span> at{" "}
               {deleting.company} will be removed for all visitors immediately.
-              {deleting.source
-                ? ` This aggregated listing will also be blocked from re-appearing in future ${deleting.source.name} syncs.`
+              {isAggregated(deleting)
+                ? ` This aggregated listing will also be blocked from re-appearing in future ${deleting.source!.name} syncs.`
                 : " This cannot be undone."}
             </p>
             <div className="mt-6 flex justify-end gap-3">

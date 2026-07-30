@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Job, JobInput } from "@/lib/types";
 import { JOB_CATEGORIES, JOB_TYPES } from "@/lib/types";
+import { MANUAL_LINK_SOURCE_ID } from "@/lib/links";
 
 interface JobFormProps {
   initial?: Job;
@@ -35,6 +36,7 @@ export function JobForm({ initial, onSubmit, onCancel }: JobFormProps) {
     vacancies: initial?.vacancies ?? 1,
     featured: initial?.featured ?? false,
     deadline: toDateInputValue(initial?.deadline),
+    sourceName: initial?.source?.name ?? "",
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +68,14 @@ export function JobForm({ initial, onSubmit, onCancel }: JobFormProps) {
         featured: form.featured,
         // end-of-day local time so "deadline today" still counts as open
         deadline: new Date(`${form.deadline}T23:59:59`).toISOString(),
+        source: form.sourceName.trim()
+          ? {
+              id: MANUAL_LINK_SOURCE_ID,
+              name: form.sourceName.trim(),
+              url: form.applyUrl,
+              externalId: form.applyUrl,
+            }
+          : undefined,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save job");
@@ -129,6 +139,23 @@ export function JobForm({ initial, onSubmit, onCancel }: JobFormProps) {
         <label className="block">
           <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-deep/60">Apply URL *</span>
           <input required type="url" value={form.applyUrl} onChange={(e) => set("applyUrl", e.target.value)} className={inputClass} placeholder="https://…" />
+        </label>
+
+        <label className="block sm:col-span-2">
+          <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-deep/60">
+            Hosted on another website? (optional)
+          </span>
+          <input
+            value={form.sourceName}
+            onChange={(e) => set("sourceName", e.target.value)}
+            className={inputClass}
+            placeholder='Source website name, e.g. "BDJobs" — leave empty for a locally hosted posting'
+          />
+          <span className="mt-1.5 block text-xs font-light text-deep/50">
+            If set, clicking the job sends visitors straight to the Apply URL on
+            that site (shown as “via {form.sourceName.trim() || "…"}”). Use your
+            own short summary in the description — don&apos;t paste theirs.
+          </span>
         </label>
       </div>
 

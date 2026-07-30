@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createJob, listJobs } from "@/lib/store";
 import { JOB_CATEGORIES, JOB_TYPES, type JobInput, type JobsQuery } from "@/lib/types";
+import { MANUAL_LINK_SOURCE_ID } from "@/lib/links";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,20 @@ export async function POST(request: NextRequest) {
     featured: body.featured === true,
     deadline: new Date(body.deadline as string).toISOString(),
   };
+
+  // link-only listing: hosted on another site, clicks redirect there
+  const sourceName =
+    typeof (body.source as { name?: unknown } | undefined)?.name === "string"
+      ? ((body.source as { name: string }).name.trim())
+      : "";
+  if (sourceName) {
+    input.source = {
+      id: MANUAL_LINK_SOURCE_ID,
+      name: sourceName,
+      url: input.applyUrl,
+      externalId: input.applyUrl,
+    };
+  }
 
   const job = await createJob(input);
   return NextResponse.json(job, { status: 201 });
