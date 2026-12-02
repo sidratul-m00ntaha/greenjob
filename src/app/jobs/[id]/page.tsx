@@ -246,7 +246,7 @@ export default function JobDetailPage({
           {external ? "Job Summary" : "About the Role"}
         </h2>
 
-        <p className="mt-4 whitespace-pre-line font-light leading-relaxed text-deep/80">
+        <p className="mt-4 whitespace-pre-line font-light leading-relaxed text-deep/90">
           {job.description}
         </p>
 

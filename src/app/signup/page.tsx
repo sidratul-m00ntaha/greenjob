@@ -38,6 +38,11 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
+  // Password visibility controls.
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] =
+    useState(false);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
@@ -296,17 +301,37 @@ export default function SignupPage() {
                 Password
               </label>
 
-              <input
-                id="password"
-                type="password"
-                required
-                minLength={8}
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
-                className="w-full rounded-xl border border-deep/20 px-4 py-3 text-deep outline-none focus:border-forest"
-              />
+              <div className="flex items-center rounded-xl border border-deep/20 bg-white focus-within:border-forest focus-within:ring-2 focus-within:ring-lime/20">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) =>
+                    setPassword(e.target.value)
+                  }
+                  placeholder="At least 8 characters"
+                  className="min-w-0 flex-1 rounded-xl bg-transparent px-4 py-3 text-deep outline-none"
+                />
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShowPassword((previous) => !previous)
+                  }
+                  aria-label={
+                    showPassword
+                      ? "Hide password"
+                      : "Show password"
+                  }
+                  aria-pressed={showPassword}
+                  className="shrink-0 px-4 py-3 text-sm font-semibold text-forest hover:text-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
             </div>
 
             {/* Confirm password */}
@@ -318,18 +343,40 @@ export default function SignupPage() {
                 Confirm Password
               </label>
 
-              <input
-                id="confirmPassword"
-                type="password"
-                required
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) =>
-                  setConfirmPassword(e.target.value)
-                }
-                placeholder="Confirm your password"
-                className="w-full rounded-xl border border-deep/20 px-4 py-3 text-deep outline-none focus:border-forest"
-              />
+              <div className="flex items-center rounded-xl border border-deep/20 bg-white focus-within:border-forest focus-within:ring-2 focus-within:ring-lime/20">
+                <input
+                  id="confirmPassword"
+                  type={
+                    showConfirmPassword ? "text" : "password"
+                  }
+                  required
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) =>
+                    setConfirmPassword(e.target.value)
+                  }
+                  placeholder="Confirm your password"
+                  className="min-w-0 flex-1 rounded-xl bg-transparent px-4 py-3 text-deep outline-none"
+                />
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShowConfirmPassword(
+                      (previous) => !previous
+                    )
+                  }
+                  aria-label={
+                    showConfirmPassword
+                      ? "Hide confirmation password"
+                      : "Show confirmation password"
+                  }
+                  aria-pressed={showConfirmPassword}
+                  className="shrink-0 px-4 py-3 text-sm font-semibold text-forest hover:text-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest"
+                >
+                  {showConfirmPassword ? "Hide" : "Show"}
+                </button>
+              </div>
             </div>
 
             {/* Create account */}

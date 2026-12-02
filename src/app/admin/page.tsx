@@ -162,7 +162,16 @@ export default function AdminPage() {
     id: string,
     input: JobInput
   ) {
-    await updateJob(id, input);
+    const existingJob = jobs.find((job) => job.id === id);
+    const updatedInput = { ...input };
+
+    // Keep imported jobs linked to their original aggregation source.
+    // Sending a replacement source would be rejected by the API.
+    if (existingJob && isAggregated(existingJob)) {
+      delete updatedInput.source;
+    }
+
+    await updateJob(id, updatedInput);
     setModal(null);
     await load();
   }
@@ -502,6 +511,14 @@ export default function AdminPage() {
                       <StatusBadge status={getJobStatus(job)} />
                     </td>
 
+                    <td className="px-6 py-4 text-deep/70">
+                      {formatDate(job.deadline)}
+                    </td>
+
+                    <td className="px-6 py-4">
+                      <StatusBadge status={getJobStatus(job)} />
+                    </td>
+
                     <td className="px-6 py-4">
                       <span className="text-xs text-deep/70">
                         {job.featured ? "★ Featured" : "—"}
@@ -510,20 +527,18 @@ export default function AdminPage() {
 
                     <td className="px-6 py-4">
                       <div className="flex justify-end gap-2">
-                        {!isAggregated(job) && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setModal({
-                                mode: "edit",
-                                job,
-                              })
-                            }
-                            className="rounded-full border border-deep/10 px-4 py-2 text-xs font-medium text-deep hover:border-sea hover:text-sea"
-                          >
-                            Edit
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setModal({
+                              mode: "edit",
+                              job,
+                            })
+                          }
+                          className="rounded-full border border-deep/10 px-4 py-2 text-xs font-medium text-deep hover:border-sea hover:text-sea"
+                        >
+                          Edit
+                        </button>
 
                         <button
                           type="button"
