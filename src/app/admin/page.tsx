@@ -1,251 +1,534 @@
+
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { createJob, deleteJob, fetchJobs, fetchSession, logout, updateJob } from "@/lib/api";
-import type { Job, JobInput, SyncInfo } from "@/lib/types";
+
+import {
+  createJob,
+  deleteJob,
+  fetchJobs,
+  updateJob,
+} from "@/lib/api";
+
+import { createClient } from "@/lib/supabase/client";
+import type { Job, JobInput } from "@/lib/types";
 import { getJobStatus } from "@/lib/types";
-import { useRealtime } from "@/hooks/useRealtime";
 import { isAggregated } from "@/lib/links";
-import { CategoryBadge, StatusBadge } from "@/components/ui/Badge";
+import { useRealtime } from "@/hooks/useRealtime";
+
+import {
+  CategoryBadge,
+  StatusBadge,
+} from "@/components/ui/Badge";
+
 import { TableSkeleton } from "@/components/ui/Skeletons";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { LiveIndicator } from "@/components/ui/LiveIndicator";
 import { JobForm } from "@/components/admin/JobForm";
-import { LoginCard } from "@/components/admin/LoginCard";
+import { AdminManagement } from "@/components/admin/AdminManagement";
 
-type ModalState = { mode: "create" } | { mode: "edit"; job: Job } | null;
-type AuthState = "checking" | "anonymous" | "admin";
+type ModalState =
+  | { mode: "create" }
+  | { mode: "edit"; job: Job }
+  | null;
 
-export default function AdminPage() {
-  const [auth, setAuth] = useState<AuthState>("checking");
-  const [authConfigured, setAuthConfigured] = useState(true);
+type PendingJob = {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  category: string;
+  description: string;
+  apply_url: string;
+  posted_at: string;
+  deadline: string | null;
+  origin: string;
+};
 
-  useEffect(() => {
-    fetchSession()
-      .then((s) => {
-        setAuthConfigured(s.configured);
-        setAuth(s.authenticated ? "admin" : "anonymous");
-      })
-      .catch(() => setAuth("anonymous"));
-  }, []);
+type ReviewDecision = "approved" | "rejected";
 
-  if (auth === "checking") {
-    return (
-      <div className="mx-auto max-w-md px-4 py-20 sm:px-6">
-        <div className="skeleton h-64 w-full rounded-3xl" />
-      </div>
-    );
+function formatDate(value: string | null): string {
+  if (!value) return "Not provided";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Invalid date";
   }
 
-  if (auth === "anonymous") {
-    return <LoginCard configured={authConfigured} onSuccess={() => setAuth("admin")} />;
-  }
-
-  return <AdminDashboard onSignOut={() => setAuth("anonymous")} />;
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
-function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+
+    return (
+      url.protocol === "https:" ||
+      url.protocol === "http:"
+    );
+  } catch {
+    return false;
+  }
+}
+
+export default function AdminPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [pendingJobs, setPendingJobs] = useState<PendingJob[]>([]);
+
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
   const [modal, setModal] = useState<ModalState>(null);
   const [deleting, setDeleting] = useState<Job | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [syncInfo, setSyncInfo] = useState<SyncInfo | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
 
-  // admin sees everything, including expired listings
-  const load = useCallback(() => {
-    fetchJobs({ status: "all", sort: "newest", limit: 50 })
-      .then((result) => setJobs(result.items))
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load"))
-      .finally(() => setLoading(false));
-    fetch("/api/aggregate", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => setSyncInfo(d.lastSync))
-      .catch(() => {});
+  const [reviewing, setReviewing] = useState<PendingJob | null>(
+    null
+  );
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [morePublished, setMorePublished] = useState(false);
+
+  // Load approved jobs and pending review requests.
+  const load = useCallback(async () => {
+    setLoading(true);
+
+    const errors: string[] = [];
+
+    try {
+      const result = await fetchJobs({
+        status: "all",
+        sort: "newest",
+        limit: 100,
+      });
+
+      setJobs(result.items);
+      setMorePublished(result.hasMore);
+    } catch (caught: unknown) {
+      errors.push(
+        caught instanceof Error
+          ? caught.message
+          : "Failed to load published jobs"
+      );
+    }
+
+    try {
+      const supabase = createClient();
+
+      const { data, error: pendingError } = await supabase
+        .from("jobs")
+        .select(
+          "id, title, company, location, category, description, apply_url, posted_at, deadline, origin"
+        )
+        .eq("review_status", "pending")
+        .order("posted_at", { ascending: false })
+        .limit(100);
+
+      if (pendingError) {
+        throw pendingError;
+      }
+
+      setPendingJobs((data ?? []) as PendingJob[]);
+    } catch (caught: unknown) {
+      errors.push(
+        caught instanceof Error
+          ? `Pending reviews: ${caught.message}`
+          : "Failed to load pending reviews"
+      );
+    }
+
+    setError(errors.length > 0 ? errors.join(" ") : null);
+    setLoading(false);
   }, []);
 
-  async function handleRefreshSources() {
-    setRefreshing(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/aggregate", { method: "POST" });
-      const summary = (await response.json()) as SyncInfo;
-      setSyncInfo(summary);
-      if (summary.errors?.length) {
-        setError(
-          "Some sources failed: " + summary.errors.map((e) => `${e.source} (${e.message})`).join(", ")
-        );
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Refresh failed");
-    }
-    setRefreshing(false);
-  }
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  useEffect(load, [load]);
-  const live = useRealtime(load);
+  // Keep existing refresh notifications without a Live badge.
+  useRealtime(load);
 
+  // Create a published job through the protected API.
   async function handleCreate(input: JobInput) {
     await createJob(input);
-    setModal(null); // table refreshes via the SSE event
+    setModal(null);
+    await load();
   }
 
-  async function handleEdit(id: string, input: JobInput) {
+  // Update an existing published job.
+  async function handleEdit(
+    id: string,
+    input: JobInput
+  ) {
     await updateJob(id, input);
     setModal(null);
+    await load();
   }
 
+  // Delete or unpublish a job through the protected API.
   async function handleDelete() {
     if (!deleting) return;
+
     try {
       await deleteJob(deleting.id);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to delete");
+      setDeleting(null);
+      await load();
+    } catch (caught: unknown) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Failed to remove job"
+      );
     }
-    setDeleting(null);
+  }
+
+  // Approve or reject a pending job.
+  async function handleReview(decision: ReviewDecision) {
+    if (!reviewing || reviewBusy) return;
+
+    // Do not publish jobs without a valid future deadline.
+    if (decision === "approved") {
+      const deadline = reviewing.deadline;
+      const deadlineTime = deadline
+        ? Date.parse(deadline)
+        : Number.NaN;
+
+      if (
+        !Number.isFinite(deadlineTime) ||
+        deadlineTime <= Date.now()
+      ) {
+        setError(
+          "This job needs a valid future deadline before approval."
+        );
+        return;
+      }
+    }
+
+    setReviewBusy(true);
+    setError(null);
+
+    try {
+      const supabase = createClient();
+
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        throw new Error("Administrator sign-in required");
+      }
+
+      // Database RLS independently checks administrator access.
+      const { data, error: reviewError } = await supabase
+        .from("jobs")
+        .update({
+          review_status: decision,
+          reviewed_by: user.id,
+          reviewed_at: new Date().toISOString(),
+        })
+        .eq("id", reviewing.id)
+        .eq("review_status", "pending")
+        .select("id")
+        .maybeSingle();
+
+      if (reviewError) {
+        throw reviewError;
+      }
+
+      if (!data) {
+        throw new Error(
+          "The listing could not be updated. Check your administrator permissions."
+        );
+      }
+
+      setReviewing(null);
+      await load();
+    } catch (caught: unknown) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to review job"
+      );
+    } finally {
+      setReviewBusy(false);
+    }
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+
+      {/* Dashboard heading */}
+      <header className="flex flex-wrap items-center justify-between gap-6">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-deep sm:text-4xl">
-            Manage jobs
+            Admin Dashboard
           </h1>
-          <p className="mt-2 font-light text-deep/60">
-            Add, edit, or remove listings — changes reach every visitor instantly.
+
+          <p className="mt-2 text-sm text-deep/60">
+            Review submissions and manage job listings.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <LiveIndicator connected={live} />
+
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            onClick={handleRefreshSources}
-            disabled={refreshing}
-            className="rounded-full border border-deep/15 px-6 py-2.5 text-sm font-semibold text-deep/80 transition-colors hover:border-forest hover:text-forest disabled:opacity-60"
+            onClick={() => void load()}
+            disabled={loading}
+            className="inline-flex h-12 items-center justify-center rounded-full border border-deep/15 px-6 text-sm font-semibold text-deep hover:border-forest disabled:opacity-50"
           >
-            {refreshing ? "Refreshing…" : "⟳ Refresh sources"}
+            Refresh Listings
           </button>
+
           <button
             type="button"
             onClick={() => setModal({ mode: "create" })}
-            className="rounded-full bg-lime px-6 py-2.5 text-sm font-semibold text-deep transition-transform hover:scale-105"
+            className="inline-flex h-12 items-center justify-center rounded-full bg-lime px-6 text-sm font-semibold text-deep hover:brightness-95"
           >
-            + Add job
-          </button>
-          <button
-            type="button"
-            onClick={() => logout().finally(onSignOut)}
-            className="rounded-full border border-deep/10 px-5 py-2.5 text-sm font-medium text-deep/60 transition-colors hover:border-canyon/40 hover:text-canyon"
-          >
-            Sign out
+            + Add Job
           </button>
         </div>
-      </div>
+      </header>
 
-      {syncInfo && (
-        <p className="mt-4 text-xs font-light text-deep/50">
-          Last source sync:{" "}
-          {new Date(syncInfo.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{" "}
-          — {syncInfo.added} added, {syncInfo.updated} updated, {syncInfo.removed} expired removed.
-          Sources refresh automatically every few hours.
-        </p>
-      )}
-
+      {/* Error feedback */}
       {error && (
-        <p className="mt-6 rounded-xl bg-canyon/10 px-4 py-3 text-sm font-medium text-canyon">
+        <div
+          role="alert"
+          className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
           {error}
-        </p>
+        </div>
       )}
 
-      <div className="mt-8">
-        {loading ? (
-          <TableSkeleton rows={8} />
-        ) : jobs.length === 0 ? (
+      {/* Pending review section */}
+      <section className="mt-10">
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <h2 className="text-2xl font-semibold text-deep">
+            Pending Review
+          </h2>
+
+          {!loading && (
+            <span className="rounded-full bg-orange-50 px-3 py-1 text-sm font-semibold text-orange-700">
+              {pendingJobs.length}
+            </span>
+          )}
+        </div>
+
+        {loading && <TableSkeleton rows={3} />}
+
+        {!loading && pendingJobs.length === 0 && (
+          <div className="rounded-2xl border border-deep/10 bg-white px-6 py-8 text-sm text-deep/60">
+            No jobs are waiting for review.
+          </div>
+        )}
+
+        {!loading && pendingJobs.length > 0 && (
+          <div className="overflow-x-auto rounded-2xl border border-deep/10 bg-white shadow-sm">
+            <table className="w-full min-w-[700px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-deep/10 text-xs uppercase tracking-wide text-deep/50">
+                  <th className="px-6 py-4 font-semibold">
+                    Position
+                  </th>
+                  <th className="px-6 py-4 font-semibold">
+                    Category
+                  </th>
+                  <th className="px-6 py-4 font-semibold">
+                    Deadline
+                  </th>
+                  <th className="px-6 py-4 font-semibold">
+                    Source
+                  </th>
+                  <th className="px-6 py-4 text-right font-semibold">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {pendingJobs.map((job) => (
+                  <tr
+                    key={job.id}
+                    className="border-b border-deep/5 last:border-0 hover:bg-plant/15"
+                  >
+                    <td className="px-6 py-4">
+                      <p className="font-semibold text-deep">
+                        {job.title}
+                      </p>
+
+                      <p className="mt-1 text-xs text-deep/60">
+                        {job.company} · {job.location}
+                      </p>
+                    </td>
+
+                    <td className="px-6 py-4 text-deep/70">
+                      {job.category}
+                    </td>
+
+                    <td className="px-6 py-4 text-deep/70">
+                      {formatDate(job.deadline)}
+                    </td>
+
+                    <td className="px-6 py-4">
+                      <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-deep/70">
+                        {job.origin === "aggregated"
+                          ? "Imported"
+                          : "Manual"}
+                      </span>
+                    </td>
+
+                    <td className="px-6 py-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setReviewing(job)}
+                        className="rounded-full border border-deep/15 px-5 py-2 text-xs font-semibold text-deep hover:border-forest hover:text-forest"
+                      >
+                        Review
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Published jobs section */}
+      <section className="mt-12">
+        <div className="mb-5">
+          <h2 className="text-2xl font-semibold text-deep">
+            Published Jobs
+          </h2>
+
+          <p className="mt-1 text-sm text-deep/60">
+            Approved listings currently open for applications.
+          </p>
+        </div>
+
+        {loading && <TableSkeleton rows={5} />}
+
+        {!loading && jobs.length === 0 && (
           <EmptyState
-            title="No jobs yet"
-            message="Publish your first green job and it will appear across the site immediately."
+            title="No published jobs"
+            message="Approved jobs will appear here. You can also add a new listing."
             action={
               <button
                 type="button"
                 onClick={() => setModal({ mode: "create" })}
                 className="rounded-full bg-lime px-6 py-3 text-sm font-semibold text-deep"
               >
-                + Add job
+                + Add Job
               </button>
             }
           />
-        ) : (
-          <div className="overflow-x-auto rounded-2xl border border-deep/5 bg-white shadow-sm">
+        )}
+
+        {!loading && jobs.length > 0 && (
+          <div className="overflow-x-auto rounded-2xl border border-deep/10 bg-white shadow-sm">
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
-                <tr className="border-b border-deep/5 text-xs uppercase tracking-wide text-deep/50">
-                  <th className="px-6 py-4 font-semibold">Position</th>
-                  <th className="px-6 py-4 font-semibold">Source</th>
-                  <th className="px-6 py-4 font-semibold">Category</th>
-                  <th className="px-6 py-4 font-semibold">Deadline</th>
-                  <th className="px-6 py-4 font-semibold">Status</th>
-                  <th className="px-6 py-4 font-semibold">Featured</th>
-                  <th className="px-6 py-4 text-right font-semibold">Actions</th>
+                <tr className="border-b border-deep/10 text-xs uppercase tracking-wide text-deep/50">
+                  <th className="px-6 py-4 font-semibold">
+                    Position
+                  </th>
+                  <th className="px-6 py-4 font-semibold">
+                    Source
+                  </th>
+                  <th className="px-6 py-4 font-semibold">
+                    Category
+                  </th>
+                  <th className="px-6 py-4 font-semibold">
+                    Deadline
+                  </th>
+                  <th className="px-6 py-4 font-semibold">
+                    Status
+                  </th>
+                  <th className="px-6 py-4 font-semibold">
+                    Featured
+                  </th>
+                  <th className="px-6 py-4 text-right font-semibold">
+                    Actions
+                  </th>
                 </tr>
               </thead>
+
               <tbody>
                 {jobs.map((job) => (
-                  <tr key={job.id} className="border-b border-deep/5 last:border-0 hover:bg-plant/15">
+                  <tr
+                    key={job.id}
+                    className="border-b border-deep/5 last:border-0 hover:bg-plant/15"
+                  >
                     <td className="px-6 py-4">
-                      <p className="font-semibold text-deep">{job.title}</p>
-                      <p className="mt-0.5 text-xs font-light text-deep/60">
+                      <p className="font-semibold text-deep">
+                        {job.title}
+                      </p>
+
+                      <p className="mt-1 text-xs text-deep/60">
                         {job.company} · {job.location}
                       </p>
                     </td>
+
                     <td className="px-6 py-4">
-                      {job.source ? (
+                      {job.source && (
                         <a
                           href={job.source.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium hover:underline ${
-                            isAggregated(job) ? "bg-salt/60 text-sea" : "bg-sand/40 text-soil"
-                          }`}
-                          title={isAggregated(job) ? "Aggregated automatically" : "Manually added link"}
+                          className="text-xs font-medium text-sea hover:underline"
                         >
                           {job.source.name} ↗
                         </a>
-                      ) : (
-                        <span className="inline-flex items-center rounded-full bg-plant px-2.5 py-1 text-xs font-medium text-forest">
+                      )}
+
+                      {!job.source && (
+                        <span className="text-xs text-deep/60">
                           Manual
                         </span>
                       )}
                     </td>
-                    <td className="px-6 py-4"><CategoryBadge category={job.category} /></td>
-                    <td className="px-6 py-4 text-deep/70">
-                      {new Date(job.deadline).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
-                    </td>
-                    <td className="px-6 py-4"><StatusBadge status={getJobStatus(job)} /></td>
+
                     <td className="px-6 py-4">
-                      {job.featured ? (
-                        <span className="text-xs font-semibold text-forest">★ Featured</span>
-                      ) : (
-                        <span className="text-xs text-deep/40">—</span>
-                      )}
+                      <CategoryBadge category={job.category} />
                     </td>
+
+                    <td className="px-6 py-4 text-deep/70">
+                      {formatDate(job.deadline)}
+                    </td>
+
+                    <td className="px-6 py-4">
+                      <StatusBadge status={getJobStatus(job)} />
+                    </td>
+
+                    <td className="px-6 py-4">
+                      <span className="text-xs text-deep/70">
+                        {job.featured ? "★ Featured" : "—"}
+                      </span>
+                    </td>
+
                     <td className="px-6 py-4">
                       <div className="flex justify-end gap-2">
-                        {/* aggregated jobs are managed by their source; edits would be overwritten on the next sync */}
                         {!isAggregated(job) && (
                           <button
                             type="button"
-                            onClick={() => setModal({ mode: "edit", job })}
-                            className="rounded-full border border-deep/10 px-4 py-1.5 text-xs font-medium text-deep/70 hover:border-sea hover:text-sea"
+                            onClick={() =>
+                              setModal({
+                                mode: "edit",
+                                job,
+                              })
+                            }
+                            className="rounded-full border border-deep/10 px-4 py-2 text-xs font-medium text-deep hover:border-sea hover:text-sea"
                           >
                             Edit
                           </button>
                         )}
+
                         <button
                           type="button"
                           onClick={() => setDeleting(job)}
-                          className="rounded-full border border-deep/10 px-4 py-1.5 text-xs font-medium text-deep/70 hover:border-canyon hover:text-canyon"
+                          className="rounded-full border border-deep/10 px-4 py-2 text-xs font-medium text-deep hover:border-canyon hover:text-canyon"
                         >
                           Delete
                         </button>
@@ -257,67 +540,220 @@ function AdminDashboard({ onSignOut }: { onSignOut: () => void }) {
             </table>
           </div>
         )}
-      </div>
 
-      {/* Create / edit modal */}
+        {morePublished && (
+          <p className="mt-3 text-xs text-deep/50">
+            Showing the first 100 open published jobs.
+          </p>
+        )}
+      </section>
+
+      {/* Administrator access management */}
+      <AdminManagement />
+
+      {/* Review confirmation modal */}
+      {reviewing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-deep/60 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="review-title"
+            className="my-auto w-full max-w-2xl rounded-3xl bg-white p-6 shadow-xl sm:p-8"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  id="review-title"
+                  className="text-xl font-semibold text-deep"
+                >
+                  Review Job
+                </h2>
+
+                <p className="mt-2 text-sm font-semibold text-deep">
+                  {reviewing.title}
+                </p>
+
+                <p className="mt-1 text-sm text-deep/60">
+                  {reviewing.company} · {reviewing.location}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setReviewing(null)}
+                disabled={reviewBusy}
+                aria-label="Close review"
+                className="rounded-full p-2 text-deep/60 hover:bg-gray-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
+              <p>
+                <span className="font-semibold">Category:</span>{" "}
+                {reviewing.category}
+              </p>
+
+              <p>
+                <span className="font-semibold">Deadline:</span>{" "}
+                {formatDate(reviewing.deadline)}
+              </p>
+            </div>
+
+            <h3 className="mt-6 text-sm font-semibold text-deep">
+              Job Description
+            </h3>
+
+            <div className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-gray-50 p-4 text-sm leading-6 text-deep/75">
+              {reviewing.description}
+            </div>
+
+            <div className="mt-5">
+              {isHttpUrl(reviewing.apply_url) && (
+                <a
+                  href={reviewing.apply_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sm font-semibold text-sea hover:underline"
+                >
+                  Check Original Job Posting ↗
+                </a>
+              )}
+
+              {!isHttpUrl(reviewing.apply_url) && (
+                <p className="text-sm text-red-700">
+                  This job has an invalid application link.
+                </p>
+              )}
+            </div>
+
+            <p className="mt-5 rounded-xl bg-orange-50 p-3 text-xs leading-5 text-orange-800">
+              Verify the employer, application link,
+              description and sustainability relevance
+              before approving this job.
+            </p>
+
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setReviewing(null)}
+                disabled={reviewBusy}
+                className="rounded-full border border-deep/15 px-5 py-2.5 text-sm font-semibold text-deep"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleReview("rejected")}
+                disabled={reviewBusy}
+                className="rounded-full border border-red-200 px-5 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+              >
+                Reject
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleReview("approved")}
+                disabled={
+                  reviewBusy ||
+                  !reviewing.deadline ||
+                  !Number.isFinite(Date.parse(reviewing.deadline)) ||
+                  Date.parse(reviewing.deadline) <= Date.now() ||
+                  !isHttpUrl(reviewing.apply_url)
+                }
+                className="rounded-full bg-lime px-5 py-2.5 text-sm font-semibold text-deep hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {reviewBusy ? "Saving..." : "Approve & Publish"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Create and edit job modal */}
       {modal && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-deep/50 p-4 backdrop-blur-sm sm:p-8">
           <div className="w-full max-w-2xl rounded-3xl bg-white p-6 shadow-xl sm:p-8">
             <div className="mb-6 flex items-center justify-between">
               <h2 className="text-xl font-semibold text-deep">
-                {modal.mode === "create" ? "Add a new job" : "Edit job"}
+                {modal.mode === "create"
+                  ? "Add a New Job"
+                  : "Edit Job"}
               </h2>
+
               <button
                 type="button"
                 onClick={() => setModal(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-deep/60 hover:bg-plant/40"
                 aria-label="Close"
+                className="rounded-full p-2 text-deep/60 hover:bg-gray-100"
               >
                 ✕
               </button>
             </div>
+
             <JobForm
-              initial={modal.mode === "edit" ? modal.job : undefined}
-              onSubmit={(input) =>
-                modal.mode === "create" ? handleCreate(input) : handleEdit(modal.job.id, input)
+              initial={
+                modal.mode === "edit"
+                  ? modal.job
+                  : undefined
               }
+              onSubmit={(input) => {
+                if (modal.mode === "create") {
+                  return handleCreate(input);
+                }
+
+                return handleEdit(modal.job.id, input);
+              }}
               onCancel={() => setModal(null)}
             />
           </div>
         </div>
       )}
 
-      {/* Delete confirmation */}
+      {/* Delete confirmation modal */}
       {deleting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-deep/50 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-deep/50 p-4">
           <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-xl">
-            <h2 className="text-xl font-semibold text-deep">Delete this job?</h2>
-            <p className="mt-3 text-sm font-light text-deep/70">
-              <span className="font-semibold">{deleting.title}</span> at{" "}
-              {deleting.company} will be removed for all visitors immediately.
-              {isAggregated(deleting)
-                ? ` This aggregated listing will also be blocked from re-appearing in future ${deleting.source!.name} syncs.`
-                : " This cannot be undone."}
+            <h2 className="text-xl font-semibold text-deep">
+              Remove This Job?
+            </h2>
+
+            <p className="mt-3 text-sm leading-6 text-deep/70">
+              <span className="font-semibold">
+                {deleting.title}
+              </span>{" "}
+              at {deleting.company} will be removed from
+              public listings.
             </p>
+
+            <p className="mt-2 text-xs text-deep/60">
+              {isAggregated(deleting)
+                ? "The aggregated listing will be unpublished."
+                : "This manually posted job will be permanently deleted."}
+            </p>
+
             <div className="mt-6 flex justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setDeleting(null)}
-                className="rounded-full border border-deep/10 px-6 py-2.5 text-sm font-medium text-deep/70 hover:border-deep/30"
+                className="rounded-full border border-deep/15 px-6 py-2.5 text-sm font-medium text-deep"
               >
                 Cancel
               </button>
+
               <button
                 type="button"
-                onClick={handleDelete}
-                className="rounded-full bg-canyon px-6 py-2.5 text-sm font-semibold text-white transition-transform hover:scale-105"
+                onClick={() => void handleDelete()}
+                className="rounded-full bg-canyon px-6 py-2.5 text-sm font-semibold text-white hover:brightness-95"
               >
-                Delete job
+                Remove Job
               </button>
             </div>
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }

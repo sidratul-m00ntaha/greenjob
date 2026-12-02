@@ -1,132 +1,378 @@
+
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+
 import { useJobs } from "@/hooks/useJobs";
 import type { Job } from "@/lib/types";
-import { daysUntil, getJobStatus } from "@/lib/types";
+import { daysUntil } from "@/lib/types";
 import { isExternal, jobHref } from "@/lib/links";
+
 import { CategoryBadge } from "@/components/ui/Badge";
 import { TimelineSkeleton } from "@/components/ui/Skeletons";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { LiveIndicator } from "@/components/ui/LiveIndicator";
 
-function groupByDeadlineDay(jobs: Job[]): Map<string, Job[]> {
-  const groups = new Map<string, Job[]>();
-  for (const job of jobs) {
-    const key = new Date(job.deadline).toDateString();
-    const list = groups.get(key) ?? [];
-    list.push(job);
-    groups.set(key, list);
-  }
-  return groups;
+type DeadlineFilter = "all" | "3days" | "7days";
+type DeadlineSort = "deadline" | "newest";
+
+// Display clear urgency messages.
+function getDeadlineLabel(days: number): string {
+  if (days <= 0) return "Closes today";
+  if (days === 1) return "Closes tomorrow";
+  return `${days} days left`;
 }
 
-function urgencyDot(days: number): string {
-  if (days <= 3) return "bg-canyon";
-  if (days <= 7) return "bg-sun";
-  return "bg-lime";
+// Highlight approaching deadlines.
+function getUrgencyStyle(days: number): string {
+  if (days <= 3) {
+    return "bg-red-50 text-red-700";
+  }
+
+  if (days <= 7) {
+    return "bg-orange-50 text-orange-700";
+  }
+
+  return "bg-green-50 text-green-700";
+}
+
+// Format dates consistently.
+function formatDeadline(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+// Compact deadline job listing.
+function DeadlineJobRow({ job }: { job: Job }) {
+  const days = daysUntil(job.deadline);
+  const external = isExternal(job);
+
+  const rowClass =
+    "group flex flex-col gap-4 px-5 py-5 transition-colors hover:bg-plant/20 sm:flex-row sm:items-center sm:gap-5";
+
+  return (
+    // All jobs open their GreenPath details page.
+    // Browsing does not use the guest application allowance.
+    <Link href={jobHref(job)} className={rowClass}>
+
+      {/* Deadline date */}
+      <div className="flex min-w-20 shrink-0 flex-col items-center justify-center rounded-xl bg-gray-50 px-3 py-3 text-center">
+        <span className="text-lg font-bold text-deep">
+          {new Date(job.deadline).toLocaleDateString(
+            "en-GB",
+            { day: "numeric" }
+          )}
+        </span>
+
+        <span className="text-xs font-semibold uppercase text-deep/60">
+          {new Date(job.deadline).toLocaleDateString(
+            "en-GB",
+            { month: "short" }
+          )}
+        </span>
+      </div>
+
+      {/* Job information */}
+      <div className="min-w-0 flex-1">
+        <h2 className="text-base font-semibold text-deep transition-colors group-hover:text-forest">
+          {job.title}
+        </h2>
+
+        <p className="mt-1 text-sm text-deep/60">
+          {job.company} · {job.location}
+        </p>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <CategoryBadge category={job.category} />
+
+          {external && job.source && (
+            <span className="text-xs font-medium text-sea">
+              via {job.source.name}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Deadline and urgency */}
+      <div className="flex shrink-0 items-center justify-between gap-4 sm:flex-col sm:items-end sm:justify-center">
+        <span className="text-xs text-deep/55">
+          {formatDeadline(job.deadline)}
+        </span>
+
+        <span
+          className={`inline-flex rounded-full px-3 py-1.5 text-xs font-semibold ${getUrgencyStyle(days)}`}
+        >
+          {getDeadlineLabel(days)}
+        </span>
+      </div>
+
+      <span
+        aria-hidden="true"
+        className="hidden text-lg text-deep/30 sm:block"
+      >
+        →
+      </span>
+    </Link>
+  );
 }
 
 export default function TimelinePage() {
-  const query = useMemo(() => ({ sort: "deadline" as const, limit: 50 }), []);
-  const { jobs, loading, live } = useJobs(query);
-  const groups = useMemo(() => groupByDeadlineDay(jobs), [jobs]);
+  const [search, setSearch] = useState("");
+  const [deadlineFilter, setDeadlineFilter] =
+    useState<DeadlineFilter>("all");
+
+  const [sort, setSort] =
+    useState<DeadlineSort>("deadline");
+
+  // Load upcoming deadlines from the existing jobs API.
+  const query = useMemo(
+    () => ({
+      sort: "deadline" as const,
+      limit: 50,
+    }),
+    []
+  );
+
+  const {
+    jobs,
+    loading,
+    loadingMore,
+    hasMore,
+    loadMore,
+    error,
+  } = useJobs(query);
+
+  // Apply search, deadline filters and sorting.
+  const filteredJobs = useMemo(() => {
+    const searchText = search.trim().toLowerCase();
+
+    const results = jobs.filter((job) => {
+      const days = daysUntil(job.deadline);
+
+      // Exclude expired jobs.
+      if (days < 0) return false;
+
+      // Filter by closing date.
+      if (deadlineFilter === "3days" && days > 3) {
+        return false;
+      }
+
+      if (deadlineFilter === "7days" && days > 7) {
+        return false;
+      }
+
+      // Search title, company, location and category.
+      if (searchText) {
+        const searchableText = [
+          job.title,
+          job.company,
+          job.location,
+          job.category,
+        ]
+          .join(" ")
+          .toLowerCase();
+
+        if (!searchableText.includes(searchText)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    if (sort === "newest") {
+      results.sort(
+        (a, b) =>
+          Date.parse(b.postedAt) -
+          Date.parse(a.postedAt)
+      );
+    } else {
+      results.sort(
+        (a, b) =>
+          Date.parse(a.deadline) -
+          Date.parse(b.deadline)
+      );
+    }
+
+    return results;
+  }, [jobs, search, deadlineFilter, sort]);
+
+  const showError = !loading && Boolean(error);
+
+  const showEmpty =
+    !loading && !error && filteredJobs.length === 0;
+
+  const showResults =
+    !loading && !error && filteredJobs.length > 0;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-deep sm:text-4xl">
-            Deadline timeline
-          </h1>
-          <p className="mt-2 font-light text-deep/60">
-            Upcoming application deadlines in chronological order — don&apos;t miss out.
-          </p>
+    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+
+      {/* Page heading */}
+      <h1 className="text-3xl font-semibold tracking-tight text-deep sm:text-4xl">
+        Application Deadlines
+      </h1>
+
+      {/* Search and filtering controls */}
+      <div className="mt-8 rounded-2xl border border-deep/10 bg-white p-4 shadow-sm">
+        <div className="grid gap-3 md:grid-cols-3">
+
+          {/* Search */}
+          <div>
+            <label
+              htmlFor="deadline-search"
+              className="sr-only"
+            >
+              Search deadlines
+            </label>
+
+            <input
+              id="deadline-search"
+              type="search"
+              value={search}
+              onChange={(event) =>
+                setSearch(event.target.value)
+              }
+              placeholder="Search jobs or companies..."
+              className="h-12 w-full rounded-xl border border-deep/15 bg-white px-4 text-sm text-deep outline-none transition-colors placeholder:text-deep/40 focus:border-forest focus:ring-2 focus:ring-lime/20"
+            />
+          </div>
+
+          {/* Deadline filter */}
+          <div>
+            <label
+              htmlFor="deadline-filter"
+              className="sr-only"
+            >
+              Filter by deadline
+            </label>
+
+            <select
+              id="deadline-filter"
+              value={deadlineFilter}
+              onChange={(event) =>
+                setDeadlineFilter(
+                  event.target.value as DeadlineFilter
+                )
+              }
+              className="h-12 w-full cursor-pointer rounded-xl border border-deep/15 bg-white px-4 text-sm font-medium text-deep outline-none transition-colors focus:border-forest focus:ring-2 focus:ring-lime/20"
+            >
+              <option value="all">
+                All Upcoming
+              </option>
+
+              <option value="3days">
+                Closing in 3 Days
+              </option>
+
+              <option value="7days">
+                Closing This Week
+              </option>
+            </select>
+          </div>
+
+          {/* Sorting */}
+          <div>
+            <label
+              htmlFor="deadline-sort"
+              className="sr-only"
+            >
+              Sort deadlines
+            </label>
+
+            <select
+              id="deadline-sort"
+              value={sort}
+              onChange={(event) =>
+                setSort(
+                  event.target.value as DeadlineSort
+                )
+              }
+              className="h-12 w-full cursor-pointer rounded-xl border border-deep/15 bg-white px-4 text-sm font-medium text-deep outline-none transition-colors focus:border-forest focus:ring-2 focus:ring-lime/20"
+            >
+              <option value="deadline">
+                Deadline Soonest
+              </option>
+
+              <option value="newest">
+                Newest Posted
+              </option>
+            </select>
+          </div>
         </div>
-        <LiveIndicator connected={live} />
       </div>
 
-      <div className="mt-6 flex flex-wrap gap-4 text-xs text-deep/60">
-        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-canyon" /> ≤ 3 days</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-sun" /> ≤ 7 days</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-lime" /> More time</span>
-      </div>
+      {/* Results summary */}
+      {!loading && !error && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <p
+            className="text-sm text-deep/60"
+            role="status"
+          >
+            {filteredJobs.length}{" "}
+            {filteredJobs.length === 1
+              ? "matching deadline"
+              : "matching deadlines"}
+          </p>
 
-      <div className="mt-10">
-        {loading ? (
-          <TimelineSkeleton />
-        ) : jobs.length === 0 ? (
+          <span className="text-xs text-deep/50">
+            {sort === "deadline"
+              ? "Nearest deadlines first"
+              : "Newest postings first"}
+          </span>
+        </div>
+      )}
+
+      {/* Deadline results */}
+      <div className="mt-4">
+        {loading && <TimelineSkeleton />}
+
+        {showError && (
           <EmptyState
-            title="No upcoming deadlines"
-            message="There are no open positions with deadlines right now. Check back soon."
+            title="Unable to load deadlines"
+            message={error || "Please try again."}
           />
-        ) : (
-          <ol className="relative border-l-2 border-deep/10 pl-8">
-            {[...groups.entries()].map(([day, dayJobs]) => {
-              const days = daysUntil(dayJobs[0].deadline);
-              const heading = new Date(day).toLocaleDateString("en-GB", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              });
-              return (
-                <li key={day} className="relative mb-10 last:mb-0">
-                  <span
-                    className={`absolute -left-[2.45rem] top-1 h-4 w-4 rounded-full border-4 border-white ${urgencyDot(days)}`}
-                    aria-hidden="true"
-                  />
-                  <div className="flex flex-wrap items-baseline gap-3">
-                    <h2 className="text-lg font-semibold text-deep">{heading}</h2>
-                    <span className={`text-xs font-medium ${days <= 3 ? "text-canyon" : days <= 7 ? "text-sun" : "text-forest"}`}>
-                      {days <= 0 ? "Today" : days === 1 ? "Tomorrow" : `in ${days} days`}
-                    </span>
-                  </div>
+        )}
 
-                  <div className="mt-4 space-y-3">
-                    {dayJobs.map((job) => {
-                      const status = getJobStatus(job);
-                      const rowClass =
-                        "rise-in group flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-deep/5 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md";
-                      const rowContent = (
-                        <>
-                          <div>
-                            <p className="font-semibold text-deep transition-colors group-hover:text-forest">
-                              {job.title}
-                            </p>
-                            <p className="mt-0.5 text-sm font-light text-deep/60">
-                              {job.company} · {job.location}
-                              {isExternal(job) && (
-                                <span className="ml-2 font-medium text-sea">via {job.source!.name} ↗</span>
-                              )}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <CategoryBadge category={job.category} />
-                            {status === "expiring" && (
-                              <span className="text-xs font-semibold text-sun">Closing soon</span>
-                            )}
-                          </div>
-                        </>
-                      );
-                      return isExternal(job) ? (
-                        <a key={job.id} href={jobHref(job)} target="_blank" rel="noopener noreferrer" className={rowClass}>
-                          {rowContent}
-                        </a>
-                      ) : (
-                        <Link key={job.id} href={jobHref(job)} className={rowClass}>
-                          {rowContent}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+        {showEmpty && (
+          <EmptyState
+            title="No matching deadlines"
+            message="Try another keyword or change your deadline filter."
+          />
+        )}
+
+        {showResults && (
+          <div className="overflow-hidden rounded-2xl border border-deep/10 bg-white shadow-sm">
+            <div className="divide-y divide-deep/10">
+              {filteredJobs.map((job) => (
+                <DeadlineJobRow
+                  key={job.id}
+                  job={job}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Load additional jobs */}
+        {!loading && !error && hasMore && (
+          <div className="mt-8 flex justify-center">
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="inline-flex h-12 items-center justify-center rounded-full bg-deep px-7 text-sm font-semibold text-white transition-colors hover:bg-forest disabled:opacity-60"
+            >
+              {loadingMore
+                ? "Loading..."
+                : "Load More Deadlines"}
+            </button>
+          </div>
         )}
       </div>
-    </div>
+    </main>
   );
 }

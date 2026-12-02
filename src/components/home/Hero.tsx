@@ -21,11 +21,12 @@ export function Hero() {
             <span className="text-lime">planet</span> work.
           </h1>
 
-          <p className="mt-6 max-w-xl text-lg font-light text-white/70">
-            GreenJob connects you with careers in renewable energy, climate,
-            conservation, and sustainability — updated in real time as new
-            opportunities open.
-          </p>
+         <p className="mt-6 max-w-2xl text-lg leading-relaxed text-white/70">
+  A greener future needs people who make things happen.
+  Explore jobs in clean energy, climate action,
+  conservation and sustainable business.
+  Find where your skills belong.
+</p>
 
           <div className="mt-10 flex flex-wrap gap-4">
             <Link

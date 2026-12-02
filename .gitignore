@@ -45,4 +45,5 @@ next-env.d.ts
 
 # local tooling config
 /.claude
-!.env.example
+# Local backup files
+package-lock.backup.json
