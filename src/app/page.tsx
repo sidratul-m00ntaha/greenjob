@@ -1,9 +1,12 @@
+
 import Link from "next/link";
+
 import { Hero } from "@/components/home/Hero";
 import { HomeStats } from "@/components/home/HomeStats";
 import { LatestJobs } from "@/components/home/LatestJobs";
 import { JOB_CATEGORIES } from "@/lib/types";
 
+// Category colours follow GreenPath's existing visual theme.
 const categoryAccents = [
   "bg-plant text-forest",
   "bg-salt text-sea",
@@ -19,53 +22,90 @@ const categoryAccents = [
 
 export default function HomePage() {
   return (
-    <>
+    <main>
+      {/* Main homepage introduction */}
       <Hero />
+
+      {/* Live job statistics */}
       <HomeStats />
+
+      {/* Recently published jobs */}
       <LatestJobs />
 
-      {/* Categories */}
+      {/* Browse opportunities by sustainability sector */}
       <section className="bg-dirt/25">
-        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-          <h2 className="text-3xl font-semibold tracking-tight text-deep">
-            Browse by category
-          </h2>
-          <p className="mt-2 font-light text-deep/60">
-            Every shade of green work, in one place.
-          </p>
-          <div className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-            {JOB_CATEGORIES.map((category, i) => (
+        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+
+          {/* Section heading */}
+          <div className="max-w-2xl">
+            <p className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-forest">
+              Explore Your Interests
+            </p>
+
+            <h2 className="text-3xl font-bold tracking-tight text-deep sm:text-4xl">
+              Find Your Place in the
+              <span className="text-forest">
+                {" "}Green Economy
+              </span>
+            </h2>
+
+            <p className="mt-4 text-base leading-relaxed text-deep/65">
+              Passionate about clean energy, wildlife,
+              climate action or sustainable business?
+              Explore opportunities in the fields
+              that matter to you.
+            </p>
+          </div>
+
+          {/* Job category cards */}
+          <div className="mt-10 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-5">
+
+            {JOB_CATEGORIES.map((category, index) => (
               <Link
                 key={category}
                 href={`/jobs?category=${encodeURIComponent(category)}`}
-                className={`rounded-2xl px-4 py-5 text-sm font-semibold transition-transform hover:-translate-y-1 ${categoryAccents[i % categoryAccents.length]}`}
+                aria-label={`Browse ${category} jobs`}
+                className={`group flex min-h-28 items-center justify-between gap-3 rounded-2xl p-5 text-sm font-semibold leading-relaxed transition-all duration-200 hover:-translate-y-1 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest sm:min-h-32 sm:text-base ${
+                  categoryAccents[
+                    index % categoryAccents.length
+                  ]
+                }`}
               >
-                {category}
+                <span>{category}</span>
+
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="shrink-0 opacity-60 transition-transform group-hover:translate-x-1 group-hover:opacity-100"
+                >
+                  <path d="M5 12h14" />
+                  <path d="m12 5 7 7-7 7" />
+                </svg>
               </Link>
             ))}
-          </div>
-        </div>
-      </section>
 
-      {/* Call to action */}
-      <section className="relative overflow-hidden bg-deep">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full border-[28px] border-lime/10" aria-hidden="true" />
-        <div className="relative mx-auto flex max-w-7xl flex-col items-center px-4 py-20 text-center sm:px-6 lg:px-8">
-          <h2 className="max-w-2xl text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Hiring for a greener future?
-          </h2>
-          <p className="mt-4 max-w-xl font-light text-white/70">
-            Post your openings on GreenJob and reach candidates who care about
-            impact — listings go live for every visitor instantly.
-          </p>
-          <Link
-            href="/admin"
-            className="mt-8 rounded-full bg-lime px-8 py-3.5 text-base font-semibold text-deep transition-transform hover:scale-105"
-          >
-            Post a Job
-          </Link>
+          </div>
+
+          {/* Link to browse all opportunities */}
+          <div className="mt-10 flex justify-center">
+            <Link
+              href="/jobs"
+              className="inline-flex items-center gap-2 text-sm font-semibold text-forest transition-colors hover:text-deep"
+            >
+              View All Opportunities
+              <span aria-hidden="true">→</span>
+            </Link>
+          </div>
+
         </div>
       </section>
-    </>
+    </main>
   );
 }
