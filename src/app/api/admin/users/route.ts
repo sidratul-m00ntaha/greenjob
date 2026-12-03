@@ -19,6 +19,68 @@ function validEmail(email: string): boolean {
 }
 
 /**
+ * Check that a mutation request comes from
+ * the same website that received the request.
+ *
+ * The Host header is used instead of
+ * request.nextUrl.origin because reverse proxies
+ * can cause Next.js to see an internal URL.
+ */
+function hasValidRequestOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("host");
+
+  // Administrator mutations must originate from
+  // a browser request with a valid Origin header.
+  if (!origin || !host) {
+    return false;
+  }
+
+  try {
+    const originUrl = new URL(origin);
+
+    // Only accept ordinary HTTP or HTTPS origins.
+    if (
+      originUrl.protocol !== "https:" &&
+      originUrl.protocol !== "http:"
+    ) {
+      return false;
+    }
+
+    // Origin must contain only scheme, host and port.
+    if (
+      originUrl.username ||
+      originUrl.password ||
+      originUrl.pathname !== "/" ||
+      originUrl.search ||
+      originUrl.hash
+    ) {
+      return false;
+    }
+
+    // Compare public hostnames and ports.
+    if (
+      originUrl.host.toLowerCase() !==
+      host.trim().toLowerCase()
+    ) {
+      return false;
+    }
+
+    // Additional browser-provided same-origin check.
+    // This also detects differences in scheme.
+    const fetchSite = request.headers.get("sec-fetch-site");
+
+    if (fetchSite && fetchSite !== "same-origin") {
+      return false;
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * GET /api/admin/users
  *
  * Return the current administrators.
@@ -37,6 +99,7 @@ export async function GET() {
 
     if (error) {
       console.error("Admin list failed:", error);
+
       return errorResponse(
         "Unable to load administrators",
         500
@@ -75,11 +138,13 @@ async function changeAdmin(
     return errorResponse(access.error, access.status);
   }
 
-  // Reject requests originating from another website.
-  const origin = request.headers.get("origin");
-
-  if (origin && origin !== request.nextUrl.origin) {
-    return errorResponse("Invalid request origin", 403);
+  // Reject cross-origin requests.
+  // Compatible with standard reverse-proxy hosting.
+  if (!hasValidRequestOrigin(request)) {
+    return errorResponse(
+      "Invalid request origin",
+      403
+    );
   }
 
   let body: unknown;
